@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def keystoreFile = file('../cbts.p12')
+def keystorePassword = System.getenv('KEYSTORE_PASSWORD')
+def hasSigning = keystoreFile.exists() && keystorePassword != null && !keystorePassword.isEmpty()
+
+android {
+    namespace 'com.tushar.cbt'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.tushar.cbt"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            release {
+                storeFile keystoreFile
+                storeType 'pkcs12'
+                storePassword keystorePassword.replaceAll(/[^0-9a-fA-F]/, '')
+                keyAlias 'cbts'
+                keyPassword keystorePassword.replaceAll(/[^0-9a-fA-F]/, '')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasSigning) signingConfig signingConfigs.release
+        }
+        release {
+            minifyEnabled false
+            if (hasSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+}
