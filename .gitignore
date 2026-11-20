@@ -12,4 +12,8 @@ captures/
 *.jks
 *.keystore
 *.key
-cbts.p12
+cbts.p12storepass.txt
+KEYSTORE_B64.txt
+KEYSTORE_PASSWORD.txt
+cbts.key
+cbts.crt
