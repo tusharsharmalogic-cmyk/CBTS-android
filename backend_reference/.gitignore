@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+venv/
+data/templates/*.json
+data/attempts/*.json
+data/settings.json
+data/AI_PROMPT.md
+data/AI_PROMPT_GENERATE.md
+.DS_Store
+*.log
+data/tests/*.json
+
+data/test_templates.json
+githelper.py

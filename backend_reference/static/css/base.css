@@ -1,0 +1,59 @@
+/* Reset + theme variables. Theme abhi system (light/dark) follow karta hai;
+   user-selectable theme step 2+ me server settings.json se aayegi. */
+:root {
+  --bg: #f4f5f9;
+  --surface: #ffffff;
+  --text: #1c2030;
+  --muted: #667085;
+  --border: #dde1ea;
+  --primary: #3f51b5;
+  --primary-text: #ffffff;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161d;
+    --surface: #1e212b;
+    --text: #e8eaf2;
+    --muted: #98a0b3;
+    --border: #2e3342;
+    --primary: #7c8cf0;
+    --primary-text: #10121a;
+  }
+}
+/* Explicit user overrides (settings.json). data-theme set hone par ye jeetta hai. */
+[data-theme="light"] {
+  --bg: #f4f5f9;
+  --surface: #ffffff;
+  --text: #1c2030;
+  --muted: #667085;
+  --border: #dde1ea;
+  --primary: #3f51b5;
+  --primary-text: #ffffff;
+}
+[data-theme="dark"] {
+  --bg: #14161d;
+  --surface: #1e212b;
+  --text: #e8eaf2;
+  --muted: #98a0b3;
+  --border: #2e3342;
+  --primary: #7c8cf0;
+  --primary-text: #10121a;
+}
+
+/* Native controls (checkbox, select, scrollbar) app theme ko follow karein,
+   phone ke system theme ko nahi. */
+:root { color-scheme: light dark; }
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1, h2, h3 { margin: 0; line-height: 1.25; }
+button { font: inherit; color: inherit; }

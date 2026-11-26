@@ -23,6 +23,7 @@ from core.routes_prompt import bp as prompt_bp
 from core.routes_schedule import bp as schedule_bp
 from core.routes_settings import bp as settings_bp
 from core.routes_templates import bp as templates_bp
+from core.routes_testmaker import bp as testmaker_bp
 from core.routes_testtpl import bp as testtpl_bp
 from core.routes_tests import bp as tests_bp
 
@@ -44,6 +45,7 @@ def create_app():
     app.register_blueprint(prompt_bp)
     app.register_blueprint(schedule_bp)
     app.register_blueprint(testtpl_bp)
+    app.register_blueprint(testmaker_bp)
 
     # ---- Idle shutdown support (used only with --idle-shutdown) ----
     _state = {"last": time.time(), "active": 0}
