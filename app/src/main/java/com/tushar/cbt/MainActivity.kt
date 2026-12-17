@@ -26,7 +26,13 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URL
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class MainActivity : Activity() {
 
@@ -51,6 +57,11 @@ class MainActivity : Activity() {
         private const val TERMUX_HOME = "/data/data/com.termux/files/home"
         // Start script APK ke assets me bundled hai (assets/start_cbts.sh) -- Termux me file ki zarurat nahi.
         private const val START_ASSET = "start_cbts.sh"
+        // Backend code bhi APK ke assets/backend me bundled hai. Termux ko wo is local
+        // (sirf 127.0.0.1) code-server se zip ke roop me milta hai -- manual copy nahi.
+        private const val BACKEND_ASSET_DIR = "backend"
+        private const val BUNDLE_PORT = 8765
+        private const val BUNDLE_SERVER_LIFETIME_MS = 180_000L
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -165,7 +176,7 @@ class MainActivity : Activity() {
             pageShown = false
             webView.visibility = View.INVISIBLE
             overlay.visibility = View.VISIBLE
-            statusText.text = "Starting CBTS server\u2026\n(pehli baar thoda time lag sakta hai)"
+            statusText.text = "Starting CBTS server\u2026\n(pehli baar setup me 2-3 minute lag sakte hain)"
             retryButton.visibility = View.GONE
         }
 
@@ -173,7 +184,7 @@ class MainActivity : Activity() {
             var ok = pingHealth()
             if (!ok) {
                 startTermuxServer()
-                val deadline = System.currentTimeMillis() + 60_000
+                val deadline = System.currentTimeMillis() + 240_000  // pehli baar python/flask install me time lagta hai
                 while (System.currentTimeMillis() < deadline) {
                     Thread.sleep(500)
                     if (pingHealth()) { ok = true; break }
@@ -185,10 +196,10 @@ class MainActivity : Activity() {
             } else {
                 ui.post {
                     statusText.text = startError ?: ("Server start nahi hua. Check karo:\n" +
-                        "1) Termux me 'pkg install python' ho chuka ho\n" +
+                        "1) Termux install ho (F-Droid/GitHub version)\n" +
                         "2) ~/.termux/termux.properties me allow-external-apps=true ho (Termux restart ke baad)\n" +
                         "3) CBTS ko Termux ka 'Run commands' permission mila ho\n" +
-                        "4) /sdcard/cbt me backend ho (termux-setup-storage chalaya ho)\n" +
+                        "4) Termux ko Storage permission mili ho (personal data /sdcard/cbt/data me rehta hai)\n" +
                         "Log: ~/cbts_server.log\n\nPhir Retry dabao.")
                     retryButton.visibility = View.VISIBLE
                 }
@@ -221,12 +232,16 @@ class MainActivity : Activity() {
             startError = "App ke andar start script nahi mili (assets/$START_ASSET)."
             return
         }
+        if (!startBundleServer()) {
+            startError = "App ka code-server start nahi hua (port $BUNDLE_PORT busy?). Retry dabao."
+            return
+        }
         try {
             val i = Intent("com.termux.RUN_COMMAND").apply {
                 setClassName(TERMUX_PKG, "com.termux.app.RunCommandService")
                 putExtra("com.termux.RUN_COMMAND_PATH", TERMUX_BASH)
                 // bash -c "<script>"  -> koi file Termux me honi zaruri nahi
-                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script, "start_cbts"))
+                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script, "start_cbts", BUNDLE_PORT.toString(), bundleVersion()))
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME)
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             }
@@ -239,6 +254,74 @@ class MainActivity : Activity() {
                 "'Run commands in Termux' permission do. Phir Retry."
         } catch (_: Exception) {
             // Overlay Retry hint dikhayega
+        }
+    }
+
+    // ---- Bundled backend: assets/backend -> zip -> Termux (loopback only) ----
+    private var bundleServer: ServerSocket? = null
+    private val closeBundleServer = Runnable {
+        try { bundleServer?.close() } catch (_: Exception) {}
+        bundleServer = null
+    }
+
+    // APK install/update hone par badalta hai -> Termux wala code tabhi refresh hota hai.
+    private fun bundleVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).lastUpdateTime.toString()
+    } catch (_: Exception) { "0" }
+
+    @Synchronized
+    private fun startBundleServer(): Boolean {
+        ui.removeCallbacks(closeBundleServer)
+        ui.postDelayed(closeBundleServer, BUNDLE_SERVER_LIFETIME_MS)
+        if (bundleServer?.isClosed == false) return true
+        return try {
+            val ss = ServerSocket()
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), BUNDLE_PORT))
+            bundleServer = ss
+            Thread {
+                while (!ss.isClosed) {
+                    val sock = try { ss.accept() } catch (_: Exception) { break }
+                    Thread { serveBundle(sock) }.start()
+                }
+            }.start()
+            true
+        } catch (_: Exception) { false }
+    }
+
+    private fun serveBundle(sock: Socket) {
+        try {
+            sock.soTimeout = 10_000
+            // Request line/headers padh ke ignore karo (sirf ek hi cheez serve hoti hai: /backend.zip)
+            val rd = sock.getInputStream().bufferedReader()
+            while (true) {
+                val line = rd.readLine() ?: break
+                if (line.isEmpty()) break
+            }
+            val out = sock.getOutputStream()
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n" +
+                "Connection: close\r\n\r\n").toByteArray())
+            val zip = ZipOutputStream(out)
+            addAssetsToZip(zip, BACKEND_ASSET_DIR, "")
+            zip.finish()
+            out.flush()
+        } catch (_: Exception) {
+            // Adhoora zip Termux side pe fail hoga aur script purana code use karegi
+        } finally {
+            try { sock.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun addAssetsToZip(zip: ZipOutputStream, path: String, rel: String) {
+        val children = assets.list(path) ?: return
+        if (children.isEmpty()) {
+            zip.putNextEntry(ZipEntry(rel))
+            assets.open(path).use { it.copyTo(zip) }
+            zip.closeEntry()
+        } else {
+            for (n in children) {
+                addAssetsToZip(zip, "$path/$n", if (rel.isEmpty()) n else "$rel/$n")
+            }
         }
     }
 
@@ -307,6 +390,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        closeBundleServer.run()
         try { webView.destroy() } catch (_: Exception) {}
         super.onDestroy()
     }

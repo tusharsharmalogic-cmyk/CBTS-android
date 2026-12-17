@@ -1,9 +1,14 @@
 """Saari paths aur constants yahin. Baaki modules yahin se import karenge."""
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 
-DATA_DIR = BASE_DIR / "data"
+# Personal data (tests, attempts, templates, settings, testmaker...) ka folder.
+# Android app (CBTS) code ko apne andar bundle rakhta hai aur data ke liye
+# CBTS_DATA_DIR=/sdcard/cbt/data set karta hai. Env set na ho to purani tarah
+# repo ke andar ka ./data use hota hai (python app.py wala normal flow same rehta hai).
+DATA_DIR = Path(os.environ.get("CBTS_DATA_DIR") or (BASE_DIR / "data")).expanduser()
 TEMPLATES_DIR = DATA_DIR / "templates"   # exam patterns (step 2)
 TESTS_DIR = DATA_DIR / "tests"           # ek test = ek .json file
 ATTEMPTS_DIR = DATA_DIR / "attempts"     # ek attempt = ek .json file (step 5)

@@ -30,6 +30,12 @@ from core.routes_tests import bp as tests_bp
 
 def create_app():
     config.ensure_dirs()
+    # Ek baar purane tests ke chapter/topic ko testmaker.json se normalise karo.
+    try:
+        from core.test_loader import normalise_all_tests
+        normalise_all_tests()
+    except Exception:
+        pass
     app = Flask(__name__, static_folder="static", template_folder="templates")
     # Dev: static files ko browser cache na kare (CSS/JS changes turant dikhein)
     app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0

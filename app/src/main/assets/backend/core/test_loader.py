@@ -8,6 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 
 import config
+from core.storage import read_json
 
 # Test id = filename (bina .json). Sirf safe characters, taaki path traversal na ho.
 _ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
@@ -128,9 +129,12 @@ def list_tests():
             with open(p, encoding="utf-8") as f:
                 t = json.load(f)
             subjects = {name: len(qs) for name, qs in t.get("subjects", {}).items()}
+            from core import syllabus as _syl
+            warn = _syl.warnings_for_test(t)
             out.append({"id": p.stem, "name": t.get("name", p.stem),
                         "subjects": subjects, "created_at": mtime,
-                        "analysis": analyze_test(t)})
+                        "analysis": analyze_test(t),
+                        "syllabus_warnings": warn})
         except json.JSONDecodeError as e:
             out.append({"id": p.stem, "name": p.stem, "created_at": mtime,
                         "error": f"JSON kharab: line {e.lineno} col {e.colno}"})
@@ -138,6 +142,47 @@ def list_tests():
             out.append({"id": p.stem, "name": p.stem, "created_at": mtime,
                         "error": f"File padh nahi paye: {e}"})
     return out
+
+
+# ---------- syllabus normalisation ----------
+
+def normalise_all_tests():
+    """Har test ke chapter/topic ko testmaker.json ke exact spelling me badlo.
+    Idempotent — startup pe ek baar chalta hai. Returns count of tests changed.
+    """
+    from core import syllabus
+    from core.storage import write_json_atomic
+    idx = syllabus.get_index()
+    if not idx.has_any():
+        return 0
+    changed = 0
+    for p in sorted(config.TESTS_DIR.glob("*.json")):
+        if p.name.startswith(".tmp_"):
+            continue
+        try:
+            t = read_json(p)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(t, dict):
+            continue
+        dirty = False
+        for sname, qs in (t.get("subjects") or {}).items():
+            if not isinstance(qs, list):
+                continue
+            new_qs = []
+            for q in qs:
+                nq, did = idx.normalise_question(q, sname)
+                if did:
+                    dirty = True
+                new_qs.append(nq)
+            qs[:] = new_qs
+        if dirty:
+            try:
+                write_json_atomic(p, t)
+                changed += 1
+            except OSError:
+                pass
+    return changed
 
 
 # ---------- validation ----------

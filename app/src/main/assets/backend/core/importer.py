@@ -14,6 +14,7 @@ import json
 import re
 
 import config
+from core import syllabus
 from core.storage import write_json_atomic
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -363,6 +364,8 @@ def import_files(files, template=None):
                     if why:
                         skipped.setdefault(fname, []).append(f"{sname} Q{i + 1}: {why}")
                         continue
+                    # chapter/topic ko testmaker.json ke exact spelling me badlo
+                    qn, _ = syllabus.normalise_question(qn, sname)
                     dk = _dedupe_key(qn)
                     if dk in seen[k]:
                         continue  # duplicate — silently skip

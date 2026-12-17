@@ -1120,6 +1120,11 @@ async function showAvailableTests(openId) {
   const topRow = el('div', 'avail-top');
   wrap.append(topRow);
 
+  // Syllabus summary banner (top of available tests)
+  const warnBanner = el('div', 'syl-banner');
+  warnBanner.hidden = true;
+  wrap.append(warnBanner);
+
   // Scrollable list
   const listWrap = el('div', 'available-list');
   wrap.append(listWrap);
@@ -1131,8 +1136,24 @@ async function showAvailableTests(openId) {
     const visible = tests.filter(t => !t.error);
     if (!visible.length) {
       listWrap.append(el('p', 'muted', 'Koi test nahi hai. Import ya Paste karo.'));
+      warnBanner.hidden = true;
       return;
     }
+
+    // Syllabus warning summary: kitne tests me extra/mismatched chapters-topics
+    const withWarn = visible.filter(t => (t.syllabus_warnings || []).length > 0);
+    if (withWarn.length) {
+      warnBanner.hidden = false;
+      warnBanner.replaceChildren();
+      warnBanner.append(el('div', 'syl-banner-title',
+        `⚠️ ${withWarn.length} test${withWarn.length > 1 ? 's' : ''} me chapter/topic syllabus (testmaker.json) se match nahi karte`));
+      const names = withWarn.slice(0, 5).map(t => t.name).join(', ');
+      warnBanner.append(el('div', 'syl-banner-body',
+        `Affected: ${names}${withWarn.length > 5 ? ` +${withWarn.length - 5} more` : ''}. Detail ke liye test card kholo.`));
+    } else {
+      warnBanner.hidden = true;
+    }
+
     visible.forEach(t => listWrap.append(testAccordion(t)));
   }
 
@@ -1298,7 +1319,17 @@ async function showAvailableTests(openId) {
       summary.append(el('span', 'chip', `${a.total} questions`));
       summary.append(el('span', 'chip', `${a.chapter_count} chapters`));
       summary.append(el('span', 'chip', `${a.topic_count} topics`));
-      body.append(summary, difficultyBlock(a));
+      body.append(summary);
+      if (t.syllabus_warnings && t.syllabus_warnings.length) {
+        const wbox = el('div', 'syl-warn-box');
+        wbox.append(el('div', 'syl-warn-title',
+          `⚠️ ${t.syllabus_warnings.length} chapter/topic syllabus (testmaker.json) me nahi`));
+        const ul = el('ul', 'syl-warn-list');
+        t.syllabus_warnings.forEach(w => ul.append(el('li', '', w)));
+        wbox.append(ul);
+        body.append(wbox);
+      }
+      body.append(difficultyBlock(a));
       body.append(el('div', 'tc-section-title', 'Subjects, chapters & topics'));
       a.subjects.forEach(s => body.append(subjectBlock(s)));
     } else {
