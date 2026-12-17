@@ -88,6 +88,7 @@ def summarize(a):
 
     diff_stats = {d: _empty() for d in DIFFS}
     chapters = {}
+    topics = {}
     subjects = []
     tot = _empty()
     score = 0.0
@@ -109,7 +110,9 @@ def summarize(a):
             _add(tot, status, t)
             _add(diff_stats[_diff(q)], status, t)
             ch = _label(q.get("chapter") if isinstance(q, dict) else None)
+            tp = _label(q.get("topic") if isinstance(q, dict) else None)
             _add(chapters.setdefault((name, ch), _empty()), status, t)
+            _add(topics.setdefault((name, ch, tp), _empty()), status, t)
         if not st["total"]:
             continue
         sc, mx = _num(s.get("score")), _num(s.get("max"))
@@ -148,6 +151,11 @@ def summarize(a):
         "subjects": subjects,
         "chapters": [
             {"subject": k[0], "name": k[1], **_public(v)} for k, v in chapters.items()
+        ],
+        # Topic same naam alag chapters me aa sakta hai, isliye (subject, chapter, topic) key.
+        "topics": [
+            {"subject": k[0], "chapter": k[1], "name": k[2], **_public(v)}
+            for k, v in topics.items()
         ],
     }
 

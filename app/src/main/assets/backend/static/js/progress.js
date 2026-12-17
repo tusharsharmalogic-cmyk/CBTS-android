@@ -418,51 +418,87 @@ const progressScreen = (() => {
     body.append(card);
   }
 
-  function chapterRow(r, multi) {
+  // ---------- chapter / topic change ----------
+  // Earlier tests vs recent tests (pooled), per chapter or per topic. Only tests in which
+  // the chapter/topic actually appeared are counted. Blank counts as "not correct".
+  const MIN_CHANGE_Q = 5;       // pooled questions needed on BOTH sides, else skipped
+  const MIN_CHANGE_PTS = 10;    // smaller moves are "no real change"
+  const MAX_CHANGE_ROWS = 8;    // per list (Improved / Needs attention)
+
+  function changeRows(items, kind) {
+    const map = new Map();
+    items.forEach(a => (a[kind] || []).forEach(c => {
+      if (!c || c.name === 'Unknown' || !c.total) return;
+      const k = (kind === 'topics' ? [c.subject, c.chapter, c.name] : [c.subject, c.name]).join('|');
+      let e = map.get(k);
+      if (!e) { e = { subject: c.subject, chapter: c.chapter, name: c.name, pts: [] }; map.set(k, e); }
+      e.pts.push({ correct: c.correct || 0, total: c.total });
+    }));
+    const pool = list => list.reduce((s, p) => ({ correct: s.correct + p.correct, total: s.total + p.total }),
+      { correct: 0, total: 0 });
+    const rows = [];
+    let skipped = 0;
+    map.forEach(e => {
+      if (e.pts.length < 2) return;
+      const cut = Math.floor(e.pts.length / 2);          // earlier half | recent half
+      const o = pool(e.pts.slice(0, cut)), n = pool(e.pts.slice(cut));
+      if (o.total < MIN_CHANGE_Q || n.total < MIN_CHANGE_Q) { skipped++; return; }
+      const oa = (o.correct * 100) / o.total, na = (n.correct * 100) / n.total;
+      rows.push(Object.assign({}, e, {
+        old: { acc: oa, total: o.total, tests: cut },
+        recent: { acc: na, total: n.total, tests: e.pts.length - cut },
+        d: na - oa,
+      }));
+    });
+    return { rows, skipped };
+  }
+
+  function changeRow(r, multi, kind) {
     const row = el('div', 'an-row');
     const top = el('div', 'an-top');
-    top.append(el('div', 'an-label', r.name + (multi ? ` (${r.subject})` : '')));
-    const d = delta(r.last.acc, r.first.acc, 'pct', true);
+    const ch = kind === 'topics' && r.chapter && r.chapter !== 'Unknown' ? ` \u00b7 ${r.chapter}` : '';
+    top.append(el('div', 'an-label', r.name + ch + (multi ? ` (${r.subject})` : '')));
+    const d = delta(r.recent.acc, r.old.acc, 'pct', true);
     top.append(el('div', 'pg-chg ' + d.cls, d.text));
     row.append(top);
-    const low = r.first.total < MIN_SAMPLE || r.last.total < MIN_SAMPLE;
+    const t = n => `${n} test${n === 1 ? '' : 's'}`;
     row.append(el('div', 'muted small',
-      `${r1(r.first.acc)}% → ${r1(r.last.acc)}% correct • T${r.first.n} → T${r.last.n}` + (low ? ' • low data' : '')));
+      `${r1(r.old.acc)}% \u2192 ${r1(r.recent.acc)}% correct \u2022 ${r.old.total} Q \u2192 ${r.recent.total} Q ` +
+      `\u2022 ${t(r.old.tests)} \u2192 ${t(r.recent.tests)}`));
     return row;
   }
 
-  function buildChapters(body, items, level) {
+  function buildChange(body, items, level, kind, noun) {
     if (!enough(body, items, level)) return;
-    const map = new Map();
-    items.forEach(a => (a.chapters || []).forEach(c => {
-      if (c.name === 'Unknown' || !c.total) return;
-      const k = c.subject + '|' + c.name;
-      let e = map.get(k);
-      if (!e) { e = { subject: c.subject, name: c.name, pts: [] }; map.set(k, e); }
-      e.pts.push({ n: a._n, acc: (c.correct * 100) / c.total, total: c.total });
-    }));
-    const rows = [...map.values()].filter(e => e.pts.length >= 2).map(e => {
-      const first = e.pts[0], last = e.pts[e.pts.length - 1];
-      return Object.assign({}, e, { first, last, d: last.acc - first.acc });
-    });
-    if (!rows.length) { body.append(emptyCard('No chapter appears in 2 or more tests yet.')); return; }
+    const { rows, skipped } = changeRows(items, kind);
+    if (!rows.length) {
+      body.append(emptyCard(skipped
+        ? `No ${noun} has ${MIN_CHANGE_Q}+ questions in both earlier and recent tests yet.`
+        : `No ${noun} appears in 2 or more tests yet.`));
+      return;
+    }
     const multi = new Set(rows.map(r => r.subject)).size > 1;
-    const up = rows.filter(r => r.d > 0.5).sort((x, y) => y.d - x.d).slice(0, 5);
-    const down = rows.filter(r => r.d < -0.5).sort((x, y) => x.d - y.d).slice(0, 5);
-    const same = rows.length - rows.filter(r => r.d > 0.5).length - rows.filter(r => r.d < -0.5).length;
+    const sample = r => Math.min(r.old.total, r.recent.total);
+    const upAll = rows.filter(r => r.d >= MIN_CHANGE_PTS).sort((x, y) => y.d - x.d || sample(y) - sample(x));
+    const downAll = rows.filter(r => r.d <= -MIN_CHANGE_PTS).sort((x, y) => x.d - y.d || sample(y) - sample(x));
+    const same = rows.length - upAll.length - downAll.length;
 
-    const mkCard = (title, list, emptyText) => {
+    const mkCard = (title, all, emptyText) => {
       const c = el('div', 'card');
       c.append(el('h3', '', title));
-      if (!list.length) c.append(el('p', 'muted center', emptyText));
-      list.forEach(r => c.append(chapterRow(r, multi)));
+      if (!all.length) c.append(el('p', 'muted center', emptyText));
+      all.slice(0, MAX_CHANGE_ROWS).forEach(r => c.append(changeRow(r, multi, kind)));
+      if (all.length > MAX_CHANGE_ROWS) c.append(el('div', 'muted small', `Showing top ${MAX_CHANGE_ROWS} of ${all.length}.`));
       return c;
     };
     body.append(el('div', 'muted small',
-      'Compares each chapter\'s share of correct answers in the first test it appeared in with the latest one.'));
-    body.append(mkCard('Improved', up, 'No chapter has improved yet.'));
-    body.append(mkCard('Needs attention', down, 'No chapter has dropped.'));
-    if (same > 0) body.append(el('div', 'muted small', `${same} chapter${same === 1 ? '' : 's'} with no real change.`));
+      `Earlier tests vs recent tests: share of correct answers per ${noun}, pooled over the tests it appeared in ` +
+      `(blank counts as not correct). A move of less than ${MIN_CHANGE_PTS} points is treated as no real change.`));
+    body.append(mkCard('Improved', upAll, `No ${noun} has improved clearly yet.`));
+    body.append(mkCard('Needs attention', downAll, `No ${noun} has dropped clearly.`));
+    if (same > 0) body.append(el('div', 'muted small', `${same} ${noun}${same === 1 ? '' : 's'} with no real change.`));
+    if (skipped > 0) body.append(el('div', 'muted small',
+      `${skipped} ${noun}${skipped === 1 ? '' : 's'} left out: fewer than ${MIN_CHANGE_Q} questions in earlier or recent tests.`));
   }
 
   function buildTests(body, items) {
@@ -530,7 +566,8 @@ const progressScreen = (() => {
         section('Accuracy and speed', 'acc', view.open, b => buildAccuracy(b, items, lv)),
         section('Difficulty-wise accuracy', 'diff', view.open, b => buildDifficulty(b, items, lv)),
         section('Subject-wise score', 'subj', view.open, b => buildSubjects(b, items, lv)),
-        section('Chapter-wise change', 'chap', view.open, b => buildChapters(b, items, lv)),
+        section('Chapter-wise change', 'chap', view.open, b => buildChange(b, items, lv, 'chapters', 'chapter')),
+        section('Topic-wise change', 'topic', view.open, b => buildChange(b, items, lv, 'topics', 'topic')),
         section('Tests compared', 'tests', view.open, b => buildTests(b, items)),
       );
     };
@@ -540,5 +577,5 @@ const progressScreen = (() => {
     return root;
   }
 
-  return { render };
+  return { render, changeRows };
 })();
